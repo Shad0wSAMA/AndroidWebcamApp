@@ -1,3 +1,4 @@
+#!/usr/bin/env kotlin
 package com.example.androidmjpegwebcam
 
 import java.io.BufferedOutputStream
@@ -18,6 +19,7 @@ class MjpegHttpServer(
         running = true
         thread(name = "mjpeg-http-server") {
             serverSocket = ServerSocket(port)
+
             while (running) {
                 try {
                     val socket = serverSocket!!.accept()
@@ -31,7 +33,10 @@ class MjpegHttpServer(
 
     fun stop() {
         running = false
-        try { serverSocket?.close() } catch (_: Exception) {}
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {}
+
         clients.shutdownNow()
     }
 
@@ -39,6 +44,7 @@ class MjpegHttpServer(
         socket.use { s ->
             val input = s.getInputStream().bufferedReader()
             val firstLine = input.readLine() ?: return
+
             while (true) {
                 val line = input.readLine() ?: break
                 if (line.isEmpty()) break
@@ -51,7 +57,6 @@ class MjpegHttpServer(
             } else {
                 val html = """
                     <html>
-                    <head><title>Android MJPEG Webcam</title></head>
                     <body>
                     <h2>Android MJPEG Webcam</h2>
                     <p>OpenCV URL: <code>/video</code></p>
@@ -79,6 +84,7 @@ class MjpegHttpServer(
 
         while (running) {
             val jpeg = frameStore.waitForFrame()
+
             out.write("--frame\r\n".toByteArray())
             out.write("Content-Type: image/jpeg\r\n".toByteArray())
             out.write("Content-Length: ${jpeg.size}\r\n\r\n".toByteArray())
@@ -86,7 +92,7 @@ class MjpegHttpServer(
             out.write("\r\n".toByteArray())
             out.flush()
 
-            Thread.sleep(40) // 大约25 FPS；想更省电可改成 66 = 15 FPS
+            Thread.sleep(40)
         }
     }
 }

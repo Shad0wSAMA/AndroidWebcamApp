@@ -1,17 +1,35 @@
+# Android and Gradle generated files
+**/.gradle/
+**/.kotlin/
+**/build/
+**/captures/
+**/.externalNativeBuild/
+**/.cxx/
+**/local.properties
+
 # IDE and editor settings
-.vscode/
-.idea/
+**/.idea/
+**/.vscode/
 *.iml
+*.ipr
+*.iws
 
 # Local AI assistant settings
-.codex/
-.agents/
-.agent/
-.claude/
-.cursor/
-.continue/
-.windsurf/
+**/.codex/
+**/.agents/
+**/.agent/
+**/.claude/
+**/.cursor/
+**/.continue/
+**/.windsurf/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*~
 
 # OS metadata
 .DS_Store
 Thumbs.db
+Desktop.ini

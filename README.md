@@ -1,95 +1,132 @@
 # Android MJPEG Webcam
 
-Turn an Android phone into a simple wireless webcam for a browser, OpenCV, or any client that can read an MJPEG stream.
+Turn an Android phone into a lightweight wireless MJPEG camera for browsers, OpenCV, and other video-processing clients.
 
-The app captures frames from the phone's rear camera, converts them to JPEG images, and serves them over a small HTTP server running directly on the phone. No cloud service or desktop companion application is required.
+The app runs entirely on the phone: it captures frames from the rear camera, compresses them as JPEG images, and serves them through a built-in HTTP server. No cloud service or desktop companion application is required.
+
+## Features
+
+- Live MJPEG streaming over the local network
+- Browser preview page
+- Three selectable stream resolutions
+- Three selectable JPEG quality levels
+- On-screen preview zoom from 0.5× to 3.0×
+- Quick stream-address popup
+- CameraX frame capture with latest-frame backpressure
+- Multiple simultaneous HTTP clients
 
 ## How It Works
 
-1. CameraX captures the rear-camera preview at a target resolution of 640 × 480.
-2. Each `YUV_420_888` frame is converted to NV21 and compressed as a JPEG at quality 70.
-3. The latest JPEG is stored in memory.
-4. The built-in HTTP server sends those JPEGs as a `multipart/x-mixed-replace` MJPEG stream.
-5. A browser, OpenCV, or another MJPEG-compatible client connects to the phone over the local network.
+1. CameraX captures frames from the rear camera in `YUV_420_888` format.
+2. Each frame is converted to NV21 and compressed into a JPEG image.
+3. The most recent JPEG is kept in memory, replacing older frames when processing falls behind.
+4. The embedded HTTP server sends the JPEG sequence as a `multipart/x-mixed-replace` MJPEG stream.
+5. A browser, OpenCV, or another MJPEG-compatible client connects directly to the phone over the local network.
 
-The stream is served at approximately 25 FPS on:
+The server sends frames at approximately 25 FPS. Actual resolution may vary slightly if the device camera does not support the selected size exactly.
 
-```text
-http://PHONE_IP:8080/video
-```
+## Stream Modes
 
-The root page provides a simple browser preview:
+### Resolution
 
-```text
-http://PHONE_IP:8080/
-```
+| Mode | Requested resolution |
+| --- | --- |
+| Smooth | 640 × 360 |
+| Standard | 960 × 540 |
+| HD | 1280 × 720 |
+
+The default is **Standard**. Changing the resolution restarts the CameraX preview and analysis pipeline.
+
+### JPEG Quality
+
+| Mode | JPEG quality |
+| --- | ---: |
+| Smooth | 40 |
+| Standard | 65 |
+| HD | 85 |
+
+The default is **Standard**. Lower quality uses less bandwidth; higher quality preserves more image detail.
+
+> The zoom buttons currently scale the on-screen preview only. They do not crop or zoom the MJPEG frames sent to clients.
 
 ## Requirements
 
-- An Android device running Android 6.0 (API 23) or newer
+- Android 7.0 (API 24) or newer
 - A rear-facing camera
 - The phone and receiving device connected to the same Wi-Fi or local network
 - Camera permission granted to the app
-- Android Studio for building from source, or ADB for installing the included APK
+- A network that allows devices to communicate with each other
 
 ## Quick Start
 
-### 1. Install the App
+### 1. Install the APK
 
-An APK is included at [`release/PhoneWebcam.apk`](release/PhoneWebcam.apk). Install it with ADB:
+A prebuilt release APK is available at [`release/app-release.apk`](release/app-release.apk).
+
+Install it with ADB:
 
 ```bash
-adb install release/PhoneWebcam.apk
+adb install release/app-release.apk
+```
+
+To replace an existing installation while keeping its app data, use:
+
+```bash
+adb install -r release/app-release.apk
 ```
 
 You can also copy the APK to the phone and open it there. Android may ask you to allow installation from that source.
 
-### 2. Start the Webcam
+### 2. Start the Camera Server
 
-1. Connect the phone and computer to the same Wi-Fi network.
+1. Connect the phone and receiving device to the same Wi-Fi network.
 2. Open **Android MJPEG Webcam**.
 3. Allow camera access when prompted.
-4. Keep the app open. The camera and HTTP server start automatically.
-5. Note the IP address shown in the app, for example `192.168.1.100`.
+4. Keep the app open; the camera and HTTP server start automatically.
+5. Tap the information button in the lower-right corner to view the phone IP address and stream URL.
 
-Use the **+** and **-** buttons to control camera zoom.
+Use the controls below the preview to adjust preview zoom, JPEG quality, and stream resolution. Quality and resolution settings cycle through the three available modes.
 
-### 3. View the Stream
+### 3. Open the Stream
 
-Open this address in a browser, replacing the example IP with the address shown by the app:
+Replace `PHONE_IP` with the address shown by the app.
+
+Browser preview:
 
 ```text
-http://192.168.1.100:8080/
+http://PHONE_IP:3588/
 ```
 
-To access the raw MJPEG stream directly, use:
+Raw MJPEG stream:
 
 ```text
-http://192.168.1.100:8080/video
+http://PHONE_IP:3588/video
+```
+
+For example:
+
+```text
+http://192.168.1.100:3588/video
 ```
 
 ## Use with OpenCV
 
-Install Python and OpenCV:
+Install OpenCV for Python:
 
 ```bash
 pip install opencv-python
 ```
 
-Open [`AndroidMjpegWebcam/opencv_client.py`](AndroidMjpegWebcam/opencv_client.py), change `URL` to the address shown by the Android app, then run:
-
-```bash
-python AndroidMjpegWebcam/opencv_client.py
-```
-
-The example displays the original camera feed and a Canny edge-detection view. Press **Q** to close the windows.
-
-A minimal OpenCV client looks like this:
+Create a client script and replace the example IP address with the one shown by the app:
 
 ```python
 import cv2
 
-capture = cv2.VideoCapture("http://192.168.1.100:8080/video")
+stream_url = "http://192.168.1.100:3588/video"
+capture = cv2.VideoCapture(stream_url)
+
+if not capture.isOpened():
+    raise RuntimeError("Could not open the MJPEG stream")
 
 while True:
     success, frame = capture.read()
@@ -104,49 +141,84 @@ capture.release()
 cv2.destroyAllWindows()
 ```
 
+Press **Q** to close the preview window.
+
 ## Build from Source
 
-1. Open the [`AndroidMjpegWebcam`](AndroidMjpegWebcam) directory in Android Studio.
-2. Allow Gradle to sync and download the Android dependencies.
+The Android project is located in [`AndroidMjpegWebcam`](AndroidMjpegWebcam).
+
+### Android Studio
+
+1. Open the `AndroidMjpegWebcam` directory in Android Studio.
+2. Allow Gradle to sync and download dependencies.
 3. Connect an Android device with USB debugging enabled.
 4. Select the `app` configuration and click **Run**.
 
-The project uses Kotlin, CameraX 1.5.0, a minimum SDK of 23, and a target SDK of 36.
+### Command Line
+
+From the Android project directory, build a debug APK with the included Gradle Wrapper.
+
+Windows:
+
+```powershell
+cd AndroidMjpegWebcam
+.\gradlew.bat assembleDebug
+```
+
+macOS or Linux:
+
+```bash
+cd AndroidMjpegWebcam
+./gradlew assembleDebug
+```
+
+The debug APK is generated under:
+
+```text
+AndroidMjpegWebcam/app/build/outputs/apk/debug/
+```
+
+The project currently uses Android Gradle Plugin 9.2.1, Gradle 9.4.1, CameraX 1.5.0, compile SDK 36.1, target SDK 36, and minimum SDK 24.
 
 ## Troubleshooting
 
-### The page does not open
+### The preview page does not open
 
-- Confirm that both devices are on the same local network.
-- Use the phone IP shown in the app, not `localhost` or the computer's IP.
-- Check that port `8080` is not blocked by client isolation, a VPN, or firewall rules.
-- Some guest Wi-Fi networks prevent devices from communicating with each other.
-- Keep the app in the foreground; the server stops when the activity is destroyed.
+- Confirm that both devices are connected to the same local network.
+- Use the phone IP shown in the app, not `localhost` or the computer IP.
+- Confirm that the URL uses port `3588`.
+- Disable VPNs that route or isolate local traffic.
+- Avoid guest Wi-Fi networks with client isolation enabled.
+- Keep the app open; the server stops when the activity is destroyed.
 
 ### The stream is slow or unstable
 
+- Select a lower resolution or JPEG quality mode.
 - Move both devices closer to the Wi-Fi access point.
-- Disconnect from a VPN or mobile-data-only connection.
 - Try a less congested network.
-- MJPEG sends complete JPEG images continuously, so it uses more bandwidth than codecs such as H.264.
+- Remember that MJPEG sends complete JPEG images continuously and uses more bandwidth than inter-frame codecs such as H.264.
 
-### OpenCV cannot open the stream
+### OpenCV cannot read the stream
 
-- Test the root preview page in a browser first.
+- Test the browser preview page first.
 - Verify that the URL ends with `/video`.
-- Confirm that the IP address in `opencv_client.py` matches the current phone IP.
+- Confirm that the phone IP has not changed since the client was configured.
+- Check whether a firewall or access-point setting blocks port `3588`.
 
-## Security Notes
+## Security
 
-The server has no authentication or encryption. Anyone who can reach the phone on port `8080` can view the stream. Use it only on a trusted local network, and close the app when streaming is no longer needed. The stream is local HTTP traffic and is not uploaded to a cloud service by this project.
+The HTTP server has no authentication or encryption. Anyone who can reach the phone on port `3588` can view the stream. Use the app only on a trusted local network and close it when streaming is no longer needed.
+
+Video is served directly from the phone and is not uploaded to a cloud service by this project.
 
 ## Project Layout
 
 ```text
 AndroidMjpegWebcam/
-├── app/                  Android application source
-├── opencv_client.py      Example desktop OpenCV client
-└── README.md             Link to this documentation
+├── app/                  Android application module
+├── gradle/               Version catalog and Gradle Wrapper files
+├── gradlew               Gradle Wrapper for macOS and Linux
+└── gradlew.bat           Gradle Wrapper for Windows
 release/
-└── PhoneWebcam.apk       Prebuilt Android APK
+└── app-release.apk       Prebuilt release APK
 ```

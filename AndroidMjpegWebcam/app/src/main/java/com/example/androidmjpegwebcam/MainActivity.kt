@@ -8,11 +8,11 @@ import android.os.Bundle
 import android.text.method.ScrollingMovementMethod
 import android.util.Size
 import android.view.Gravity
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.camera.core.*
+import androidx.camera.core.ImageProxy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
@@ -21,15 +21,44 @@ import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.Executors
+import android.widget.Button
+import android.graphics.Color
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.PopupWindow
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var infoText: TextView
-    private var camera: Camera? = null
+
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val frameStore = FrameStore()
     private var server: MjpegHttpServer? = null
 
+    private var zoomRatio = 1.0f
+
+    private var jpegQuality = 65
+    private val qualityModes = listOf(
+        "ÊµÅÁïÖ" to 40,
+        "Ê†áÂáÜ" to 65,
+        "È´òÊ∏Ö" to 85
+    )
+    private var qualityIndex = 1
+
+    private val resolutionModes = listOf(
+        "ÊµÅÁïÖ 640x360" to Size(640, 360),
+        "Ê†áÂáÜ 960x540" to Size(960, 540),
+        "È´òÊ∏Ö 1280x720" to Size(1280, 720)
+    )
+
+    private var resolutionIndex = 1
+
+    private var localIpText = "ÊâãÊú∫IP"
+
+    @androidx.camera.core.ExperimentalGetImage
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -40,82 +69,195 @@ class MainActivity : ComponentActivity() {
             movementMethod = ScrollingMovementMethod()
         }
 
+
+        val resolutionButton = Button(this).apply {
+            text = "ÂàÜËæ®ÁéáÔºöÊ†áÂáÜ 960x540"
+
+            setOnClickListener {
+                resolutionIndex = (resolutionIndex + 1) % resolutionModes.size
+                val mode = resolutionModes[resolutionIndex]
+
+                text = "ÂàÜËæ®ÁéáÔºö${mode.first}"
+
+                infoText.text = "ÂΩìÂâçÂàÜËæ®ÁéáÔºö${mode.first}"
+
+                startCamera()
+            }
+        }
+
+        val qualityButton = Button(this).apply {
+            text = "ÁîªË¥®ÔºöÊ†áÂáÜ"
+
+            setOnClickListener {
+                qualityIndex = (qualityIndex + 1) % qualityModes.size
+
+                val mode = qualityModes[qualityIndex]
+                jpegQuality = mode.second
+
+                text = "ÁîªË¥®Ôºö${mode.first}"
+
+                infoText.text = "ÂΩìÂâçÁîªË¥®Ôºö${mode.first}ÔºåJPEGË¥®ÈáèÔºö$jpegQuality"
+            }
+        }
+
         val zoomOutButton = Button(this).apply {
-            text = "-"
-            setOnClickListener { zoomOut() }
+            text = "Áº©Â∞è"
+            setOnClickListener {
+                zoomRatio = (zoomRatio - 0.1f).coerceAtLeast(0.5f)
+                previewView.scaleX = zoomRatio
+                previewView.scaleY = zoomRatio
+            }
         }
 
         val zoomInButton = Button(this).apply {
-            text = "+"
-            setOnClickListener { zoomIn() }
+            text = "ÊîæÂ§ß"
+            setOnClickListener {
+                zoomRatio = (zoomRatio + 0.1f).coerceAtMost(3.0f)
+                previewView.scaleX = zoomRatio
+                previewView.scaleY = zoomRatio
+            }
         }
 
-        val zoomControls = LinearLayout(this).apply {
+        val buttonLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+
             addView(zoomOutButton)
             addView(zoomInButton)
+            addView(qualityButton)
+            addView(resolutionButton)
         }
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            addView(previewView, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            ))
-            addView(zoomControls, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-            addView(infoText, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
+
+            addView(
+                previewView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            )
+
+            addView(
+                buttonLayout,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+
+            addView(
+                infoText,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
         }
-        setContentView(layout)
+
+        val infoButton = Button(this).apply {
+            text = "i"
+            textSize = 10f
+            minWidth = 0
+            minHeight = 0
+            setPadding(8, 0, 8, 0)
+            alpha = 0.65f
+
+            setOnClickListener {
+                showIpPopup(this)
+            }
+        }
+
+        val root = FrameLayout(this).apply {
+            addView(layout)
+
+            addView(
+                infoButton,
+                FrameLayout.LayoutParams(
+                    70,
+                    70,
+                    Gravity.BOTTOM or Gravity.END
+                ).apply {
+                    setMargins(0, 0, 18, 18)
+                }
+            )
+        }
+
+        setContentView(root)
 
         if (hasCameraPermission()) {
             startAll()
         } else {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 100)
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.CAMERA),
+                100
+            )
         }
-    }
 
+    }
+    @androidx.camera.core.ExperimentalGetImage
     private fun startAll() {
         startCamera()
-        server = MjpegHttpServer(8080, frameStore).also { it.start() }
-        val ip = getLocalIpAddress() ?: " ÷ª˙IP"
+        server = MjpegHttpServer(3588, frameStore).also {
+            it.start()
+        }
+
+        localIpText = getLocalIpAddress() ?: "ÊâãÊú∫IP"
+
         infoText.text = """
-            ∑˛ŒÒ“—∆Ù∂Ø
-            ‰Ø¿¿∆˜≤‚ ‘:
-            http://$ip:8080/
-
-            MJPEG ”∆µ¡˜:
-            http://$ip:8080/video
-
-            OpenCV∂¡»°’‚∏ˆURLº¥ø…°£
-            ◊¢“‚£∫ ÷ª˙∫ÕµÁƒ‘±ÿ–Î‘⁄Õ¨“ª∏ˆWi-Fi/æ÷”ÚÕ¯°£
+            ÊúçÂä°Â∑≤ÂêØÂä®
+            
+            ÊµèËßàÂô®ÊµãËØïÔºö
+            http://$localIpText:3588/
+            
+            MJPEG ËßÜÈ¢ëÊµÅÔºö
+            http://$localIpText:3588/video
+            
+            OpenCV ËØªÂèñËøô‰∏™ URL Âç≥ÂèØ„ÄÇ
+            ÊâãÊú∫ÂíåÁîµËÑëÂøÖÈ°ªËøûÊé•Âêå‰∏Ä‰∏™ Wi-Fi„ÄÇ
         """.trimIndent()
     }
 
+    @androidx.camera.core.ExperimentalGetImage
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+
         cameraProviderFuture.addListener({
             val cameraProvider = cameraProviderFuture.get()
 
-            val preview = Preview.Builder()
-                .setTargetResolution(Size(640, 480))
+            val selectedSize = resolutionModes[resolutionIndex].second
+
+            val resolutionSelector = ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        selectedSize,
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                    )
+                )
                 .build()
-                .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+
+            val preview = Preview.Builder()
+                .setResolutionSelector(resolutionSelector)
+                .build()
+                .also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
 
             val analysis = ImageAnalysis.Builder()
-                .setTargetResolution(Size(640, 480))
+                .setResolutionSelector(resolutionSelector)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
 
             analysis.setAnalyzer(cameraExecutor) { imageProxy ->
                 try {
-                    val jpeg = imageProxyToJpeg(imageProxy, jpegQuality = 70)
+                    val jpeg = imageProxyToJpeg(
+                        imageProxy,
+                        jpegQuality = jpegQuality
+                    )
                     frameStore.update(jpeg)
                 } catch (_: Exception) {
                 } finally {
@@ -124,62 +266,112 @@ class MainActivity : ComponentActivity() {
             }
 
             val selector = CameraSelector.DEFAULT_BACK_CAMERA
+
             cameraProvider.unbindAll()
-            camera = cameraProvider.bindToLifecycle(this, selector, preview, analysis)
+            cameraProvider.bindToLifecycle(
+                this,
+                selector,
+                preview,
+                analysis
+            )
+
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun zoomIn() {
-        val activeCamera = camera ?: return
-        val zoomState = activeCamera.cameraInfo.zoomState.value ?: return
-        val targetZoom = (zoomState.zoomRatio * 1.2f).coerceAtMost(zoomState.maxZoomRatio)
-        activeCamera.cameraControl.setZoomRatio(targetZoom)
+    private fun showIpPopup(anchor: View) {
+        val popupText = TextView(this).apply {
+            text = """
+            IP: $localIpText
+            http://$localIpText:3588/video
+        """.trimIndent()
+
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(18, 12, 18, 12)
+            setBackgroundColor(Color.argb(170, 0, 0, 0))
+        }
+
+        val popup = PopupWindow(
+            popupText,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            true
+        )
+
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        popup.showAsDropDown(anchor, -260, -160)
     }
 
-    private fun zoomOut() {
-        val activeCamera = camera ?: return
-        val zoomState = activeCamera.cameraInfo.zoomState.value ?: return
-        val targetZoom = (zoomState.zoomRatio / 1.2f).coerceAtLeast(zoomState.minZoomRatio)
-        activeCamera.cameraControl.setZoomRatio(targetZoom)
-    }
-
-    private fun imageProxyToJpeg(imageProxy: ImageProxy, jpegQuality: Int): ByteArray {
+    @androidx.camera.core.ExperimentalGetImage
+    private fun imageProxyToJpeg(
+        imageProxy: ImageProxy,
+        jpegQuality: Int
+    ): ByteArray {
         val image = imageProxy.image ?: return ByteArray(0)
+
         val nv21 = yuv420888ToNv21(image)
-        val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
+
+        val yuvImage = YuvImage(
+            nv21,
+            ImageFormat.NV21,
+            image.width,
+            image.height,
+            null
+        )
 
         val out = ByteArrayOutputStream()
-        yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), jpegQuality, out)
+        yuvImage.compressToJpeg(
+            Rect(0, 0, image.width, image.height),
+            jpegQuality,
+            out
+        )
+
         return out.toByteArray()
     }
 
     private fun yuv420888ToNv21(image: Image): ByteArray {
         val width = image.width
         val height = image.height
+
         val ySize = width * height
         val uvSize = width * height / 2
+
         val nv21 = ByteArray(ySize + uvSize)
 
         val yPlane = image.planes[0]
         val uPlane = image.planes[1]
         val vPlane = image.planes[2]
 
-        copyPlane(yPlane.buffer, yPlane.rowStride, yPlane.pixelStride, width, height, nv21, 0, 1)
+        copyPlane(
+            yPlane.buffer,
+            yPlane.rowStride,
+            yPlane.pixelStride,
+            width,
+            height,
+            nv21,
+            0,
+            1
+        )
 
         var offset = ySize
+
         val chromaHeight = height / 2
         val chromaWidth = width / 2
+
         val uBuffer = uPlane.buffer
         val vBuffer = vPlane.buffer
 
         for (row in 0 until chromaHeight) {
             for (col in 0 until chromaWidth) {
-                val vuIndexV = row * vPlane.rowStride + col * vPlane.pixelStride
-                val vuIndexU = row * uPlane.rowStride + col * uPlane.pixelStride
-                nv21[offset++] = vBuffer.get(vuIndexV)
-                nv21[offset++] = uBuffer.get(vuIndexU)
+                val vIndex = row * vPlane.rowStride + col * vPlane.pixelStride
+                val uIndex = row * uPlane.rowStride + col * uPlane.pixelStride
+
+                nv21[offset++] = vBuffer.get(vIndex)
+                nv21[offset++] = uBuffer.get(uIndex)
             }
         }
+
         return nv21
     }
 
@@ -194,8 +386,10 @@ class MainActivity : ComponentActivity() {
         outputPixelStride: Int
     ) {
         var outOffset = outputOffset
+
         for (row in 0 until height) {
             var inOffset = row * rowStride
+
             for (col in 0 until width) {
                 output[outOffset] = buffer.get(inOffset)
                 outOffset += outputPixelStride
@@ -204,28 +398,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hasCameraPermission(): Boolean =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    private fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 100 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+    @androidx.camera.core.ExperimentalGetImage
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        )
+
+        if (
+            requestCode == 100 &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
             startAll()
         } else {
-            infoText.text = "–Ë“™…„œÒÕ∑»®œﬁ°£"
+            infoText.text = "ÈúÄË¶ÅÊëÑÂÉèÂ§¥ÊùÉÈôê„ÄÇ"
         }
     }
 
     private fun getLocalIpAddress(): String? {
         val interfaces = NetworkInterface.getNetworkInterfaces()
+
         for (intf in interfaces) {
             val addrs = intf.inetAddresses
+
             for (addr in addrs) {
                 if (!addr.isLoopbackAddress && addr is Inet4Address) {
                     return addr.hostAddress
                 }
             }
         }
+
         return null
     }
 
