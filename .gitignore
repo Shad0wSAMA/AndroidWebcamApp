@@ -1,0 +1,17 @@
+# IDE and editor settings
+.vscode/
+.idea/
+*.iml
+
+# Local AI assistant settings
+.codex/
+.agents/
+.agent/
+.claude/
+.cursor/
+.continue/
+.windsurf/
+
+# OS metadata
+.DS_Store
+Thumbs.db

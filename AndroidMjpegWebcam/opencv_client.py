@@ -1,20 +1,23 @@
 import cv2
 
-# 改成你手机App界面显示的地址
+# Replace this with the address shown by the Android app.
 URL = "http://192.168.1.100:8080/video"
 
 cap = cv2.VideoCapture(URL)
 
 if not cap.isOpened():
-    raise RuntimeError("打不开视频流。确认手机和电脑在同一Wi-Fi，并检查URL。")
+    raise RuntimeError(
+        "Could not open the video stream. Confirm that the phone and computer "
+        "are on the same Wi-Fi network and check the URL."
+    )
 
 while True:
     ret, frame = cap.read()
     if not ret:
-        print("读取失败，正在重试...")
+        print("Could not read a frame; retrying...")
         continue
 
-    # 示例图像处理：灰度 + 边缘检测
+    # Example image processing: grayscale conversion and edge detection.
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     edges = cv2.Canny(gray, 80, 160)
 
